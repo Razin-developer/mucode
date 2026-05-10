@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { createWriteStream, type WriteStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExecutionEnv, ExecutionEnvExecOptions } from "../types.js";
-import { DEFAULT_MAX_BYTES, truncateTail } from "./truncate.js";
+import type { ExecutionEnv, ExecutionEnvExecOptions } from "../types.ts";
+import { DEFAULT_MAX_BYTES, truncateTail } from "./truncate.ts";
 
 export interface ShellCaptureOptions extends Omit<ExecutionEnvExecOptions, "onStdout" | "onStderr"> {
 	onChunk?: (chunk: string) => void;

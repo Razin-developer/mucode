@@ -211,10 +211,19 @@ function DevOverlay({ initialApp, onExit }: DevOverlayProps) {
 
 async function main() {
   const renderer = await createCliRenderer({ exitOnCtrlC: false });
-  const initialApp = await loadAppInstance(0);
-  const root = createRoot(renderer);
+  try {
+    const initialApp = await loadAppInstance(0);
+    const root = createRoot(renderer);
 
-  root.render(<DevOverlay initialApp={initialApp} onExit={() => renderer.destroy()} />);
+    root.render(<DevOverlay initialApp={initialApp} onExit={() => renderer.destroy()} />);
+  } catch (error) {
+    renderer.destroy();
+    throw error;
+  }
 }
 
-main();
+main().catch((error) => {
+  const message = error instanceof Error && error.message ? error.message : String(error);
+  console.error(message);
+  process.exitCode = 1;
+});

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import type { ImageContent, Model, TextContent } from "@earendil-works/pi-ai";
 import type { AgentEvent, AgentMessage, AgentTool, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { Session } from "./session/session.js";
+import type { Session } from "./session/session.ts";
 
 /**
  * Skill loaded from a `SKILL.md` file or provided by an application.
@@ -251,7 +251,7 @@ export interface SessionStorage<TMetadata extends SessionMetadata = SessionMetad
 	getEntries(): Promise<SessionTreeEntry[]>;
 }
 
-export type { Session } from "./session/session.js";
+export type { Session } from "./session/session.ts";
 
 export interface SessionCreateOptions {
 	id?: string;
@@ -606,4 +606,4 @@ export interface AgentHarnessOptions {
 	activeToolNames?: string[];
 }
 
-export type { AgentHarness } from "./agent-harness.js";
+export type { AgentHarness } from "./agent-harness.ts";

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { parse } from "yaml";
-import type { ExecutionEnv, FileInfo, PromptTemplate } from "./types.js";
+import type { ExecutionEnv, FileInfo, PromptTemplate } from "./types.ts";
 
 /** Warning produced while loading prompt templates. */
 export interface PromptTemplateDiagnostic {

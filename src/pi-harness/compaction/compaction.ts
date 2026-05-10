@@ -14,9 +14,9 @@ import {
 	createBranchSummaryMessage,
 	createCompactionSummaryMessage,
 	createCustomMessage,
-} from "../messages.js";
-import { buildSessionContext } from "../session/session.js";
-import type { CompactionEntry, SessionTreeEntry } from "../types.js";
+} from "../messages.ts";
+import { buildSessionContext } from "../session/session.ts";
+import type { CompactionEntry, SessionTreeEntry } from "../types.ts";
 import {
 	computeFileLists,
 	createFileOps,
@@ -25,7 +25,7 @@ import {
 	formatFileOperations,
 	SUMMARIZATION_SYSTEM_PROMPT,
 	serializeConversation,
-} from "./utils.js";
+} from "./utils.ts";
 
 // ============================================================================
 // File Operation Tracking
@@ -722,7 +722,7 @@ Be concise. Focus on what's needed to understand the kept suffix.`;
  * @param preparation - Pre-calculated preparation from prepareCompaction()
  * @param customInstructions - Optional custom focus for the summary
  */
-export { serializeConversation } from "./utils.js";
+export { serializeConversation } from "./utils.ts";
 
 export async function compact(
 	preparation: CompactionPreparation,

@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { AssistantMessage, ImageContent, Model } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
 import type { AgentEvent, AgentMessage, AgentTool, ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { collectEntriesForBranchSummary, generateBranchSummary } from "./compaction/branch-summarization.js";
-import { compact, DEFAULT_COMPACTION_SETTINGS, prepareCompaction } from "./compaction/compaction.js";
-import { formatPromptTemplateInvocation } from "./prompt-templates.js";
-import { formatSkillInvocation } from "./skills.js";
+import { collectEntriesForBranchSummary, generateBranchSummary } from "./compaction/branch-summarization.ts";
+import { compact, DEFAULT_COMPACTION_SETTINGS, prepareCompaction } from "./compaction/compaction.ts";
+import { formatPromptTemplateInvocation } from "./prompt-templates.ts";
+import { formatSkillInvocation } from "./skills.ts";
 import type {
 	AbortResult,
 	AgentHarnessContext,
@@ -20,7 +20,7 @@ import type {
 	ExecutionEnv,
 	NavigateTreeResult,
 	Session,
-} from "./types.js";
+} from "./types.ts";
 
 function createUserMessage(text: string, images?: ImageContent[]): AgentMessage {
 	const content: Array<{ type: "text"; text: string } | ImageContent> = [{ type: "text", text }];
@@ -592,7 +592,7 @@ export class AgentHarness {
 	on<TType extends keyof AgentHarnessEventResultMap>(
 		type: TType,
 		handler: (
-			event: Extract<import("./types.js").AgentHarnessOwnEvent, { type: TType }>,
+			event: Extract<import("./types.ts").AgentHarnessOwnEvent, { type: TType }>,
 			ctx: AgentHarnessContext,
 		) => Promise<AgentHarnessEventResultMap[TType]> | AgentHarnessEventResultMap[TType],
 	): () => void {
