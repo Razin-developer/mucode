@@ -7,6 +7,7 @@ export type PickerKind =
   | "theme"
   | "mode"
   | "options"
+  | "skills"
   | "sessions"
   | "sidebar"
   | "path";

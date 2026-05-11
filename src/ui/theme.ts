@@ -156,10 +156,10 @@ function buildAppTheme(theme: DesktopTheme): AppTheme {
     selectionForeground: readableForeground(palette.primary),
     diffAdded: diffAdd,
     diffRemoved: diffDelete,
-    diffAddedBackground: mix(diffAdd, base, 0.18),
-    diffAddedContentBackground: mix(diffAdd, base, 0.12),
-    diffRemovedBackground: mix(diffDelete, base, 0.18),
-    diffRemovedContentBackground: mix(diffDelete, base, 0.12),
+    diffAddedBackground: mix(base, diffAdd, 0.14),
+    diffAddedContentBackground: mix(base, diffAdd, 0.09),
+    diffRemovedBackground: mix(base, diffDelete, 0.14),
+    diffRemovedContentBackground: mix(base, diffDelete, 0.09),
     syntaxStyle: createSyntaxStyle(palette, overrides),
   };
 }

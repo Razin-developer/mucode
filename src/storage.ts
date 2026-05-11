@@ -329,11 +329,14 @@ function parseWorkBlocks(input: string | undefined): Record<string, PersistedWor
     const blocks: Record<string, PersistedWorkBlock> = {};
     for (const [id, value] of Object.entries(parsed)) {
       if (!isRecord(value) || typeof value.label !== "string") continue;
-      const code = value.code ? parseCodeBlocks(JSON.stringify({ code: value.code }))?.code : undefined;
+      const detail = typeof value.detail === "string" ? value.detail : undefined;
+      const code =
+        (value.code ? parseCodeBlocks(JSON.stringify({ code: value.code }))?.code : undefined) ??
+        deriveCodeBlockFromWorkDetail(detail);
       blocks[id] = {
         ...(typeof value.eventId === "string" ? { eventId: value.eventId } : {}),
         label: value.label,
-        ...(typeof value.detail === "string" ? { detail: value.detail } : {}),
+        ...(detail ? { detail } : {}),
         ...(isWorkStatus(value.status) ? { status: value.status } : {}),
         ...(code ? { code } : {}),
       };
@@ -346,6 +349,73 @@ function parseWorkBlocks(input: string | undefined): Record<string, PersistedWor
 
 function isWorkStatus(value: unknown): value is PersistedWorkBlock["status"] {
   return value === "started" || value === "running" || value === "completed" || value === "failed";
+}
+
+function deriveCodeBlockFromWorkDetail(detail: string | undefined): SessionCodeBlock | undefined {
+  if (!detail) return undefined;
+  const rawLine = detail.split(/\r?\n/gu).find((line) => line.startsWith("raw: "));
+  if (!rawLine) return undefined;
+  try {
+    const parsed = JSON.parse(rawLine.slice(5));
+    if (!isRecord(parsed)) return undefined;
+    const changes = parsed.changes;
+    if (!Array.isArray(changes) || changes.length === 0) return undefined;
+    const diffs = changes
+      .map((change) => persistedDiffFromChange(change))
+      .filter((diff): diff is { path: string | undefined; content: string } => Boolean(diff));
+    if (diffs.length === 0) return undefined;
+    const path = diffs[0]?.path;
+    const content = diffs.map((diff) => diff.content).join("\n\n");
+    return {
+      kind: "diff",
+      ...(path ? { path } : {}),
+      ...(path ? { title: `Diff: ${path}` } : { title: "Diff" }),
+      ...(path ? { filetype: filePathToFenceLanguage(path) } : {}),
+      content,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function persistedDiffFromChange(value: unknown): { path: string | undefined; content: string } | undefined {
+  if (!isRecord(value)) return undefined;
+  const path = typeof value.path === "string" ? value.path : undefined;
+  const diff = typeof value.diff === "string" ? value.diff.trim() : "";
+  if (!diff) return undefined;
+  const content =
+    /^(diff --git |--- |\+\+\+ )/mu.test(diff) || !diff.startsWith("@@")
+      ? diff
+      : [`--- a/${path ?? "changed-file"}`, `+++ b/${path ?? "changed-file"}`, diff].join("\n");
+  return { path, content };
+}
+
+function filePathToFenceLanguage(path: string | undefined): string {
+  if (!path) return "";
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".tsx")) return "typescriptreact";
+  if (lower.endsWith(".jsx")) return "javascriptreact";
+  if (lower.endsWith(".ts") || lower.endsWith(".mts") || lower.endsWith(".cts")) return "typescript";
+  if (
+    lower.endsWith(".js") ||
+    lower.endsWith(".mjs") ||
+    lower.endsWith(".cjs") ||
+    lower.endsWith(".json")
+  ) {
+    return "javascript";
+  }
+  if (lower.endsWith(".md")) return "markdown";
+  if (lower.endsWith(".py")) return "python";
+  if (lower.endsWith(".rb")) return "ruby";
+  if (lower.endsWith(".rs")) return "rust";
+  if (lower.endsWith(".go")) return "go";
+  if (lower.endsWith(".java")) return "java";
+  if (lower.endsWith(".php")) return "php";
+  if (lower.endsWith(".css")) return "css";
+  if (lower.endsWith(".html")) return "html";
+  if (lower.endsWith(".sh")) return "bash";
+  if (lower.endsWith(".yml") || lower.endsWith(".yaml")) return "yaml";
+  return "";
 }
 
 function normalizePersistedState(input: Partial<PersistedState>): PersistedState {

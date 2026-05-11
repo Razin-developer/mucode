@@ -83,6 +83,7 @@ function renderWorkBlock(block: SessionWorkBlock, blockId: string, theme: AppThe
   const detailLines = workDetailLines(block.detail);
   const summary = workBlockSummary(block, detailLines);
   const accent = statusColor(block.status, theme);
+  const showInlineCode = !showDetails && block.code?.kind === "diff";
 
   return (
     <box
@@ -118,6 +119,7 @@ function renderWorkBlock(block: SessionWorkBlock, blockId: string, theme: AppThe
           {block.code ? renderExecutionCodePreview(block.code, `${blockId}-preview`, theme) : null}
         </box>
       ) : null}
+      {showInlineCode ? renderExecutionCodeBlock(block.code!, `${blockId}-inline`, theme) : null}
     </box>
   );
 }

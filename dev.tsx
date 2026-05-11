@@ -1,5 +1,8 @@
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
+import { cpSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Component, type ErrorInfo, type ReactElement, type ReactNode, useMemo, useState } from "react";
 
@@ -66,9 +69,43 @@ class InstanceBoundary extends Component<
 }
 
 async function loadAppInstance(version: number): Promise<AppComponent> {
-  const appUrl = `${pathToFileURL(`${process.cwd()}/src/App.tsx`).href}?dev=${version}`;
+  const snapshotRoot = createSourceSnapshot(version);
+  const appUrl = `${pathToFileURL(join(snapshotRoot, "src", "App.tsx")).href}?dev=${version}`;
   const mod = await import(appUrl);
   return mod.App as AppComponent;
+}
+
+function snapshotBaseDir(): string {
+  return join(tmpdir(), "mucode-dev-snapshots");
+}
+
+function createSourceSnapshot(version: number): string {
+  const baseDir = snapshotBaseDir();
+  mkdirSync(baseDir, { recursive: true });
+  const snapshotRoot = join(baseDir, `snapshot-${version}-${Date.now()}`);
+  mkdirSync(snapshotRoot, { recursive: true });
+  cpSync(join(process.cwd(), "src"), join(snapshotRoot, "src"), {
+    recursive: true,
+    force: true,
+  });
+  symlinkSync(join(process.cwd(), "node_modules"), join(snapshotRoot, "node_modules"), "dir");
+  pruneOldSnapshots(baseDir, snapshotRoot);
+  return snapshotRoot;
+}
+
+function pruneOldSnapshots(baseDir: string, keepPath: string) {
+  try {
+    const entries = Array.from(new Bun.Glob("snapshot-*").scanSync({ cwd: baseDir }))
+      .map((name) => join(baseDir, name))
+      .filter((fullPath) => fullPath !== keepPath)
+      .sort();
+    const toDelete = entries.slice(0, Math.max(0, entries.length - 5));
+    for (const fullPath of toDelete) {
+      rmSync(fullPath, { recursive: true, force: true });
+    }
+  } catch {
+    // Ignore snapshot cleanup errors. Fresh load matters more than temp dir hygiene.
+  }
 }
 
 function DevOverlay({ initialApp, onExit }: DevOverlayProps) {

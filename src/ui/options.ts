@@ -15,6 +15,7 @@ export function detectPickerKind(input: string): PickerKind | null {
   if (command === "theme") return "theme";
   if (command === "mode") return "mode";
   if (command === "options") return "options";
+  if (command === "skills") return "skills";
   if (command === "sessions") return "sessions";
   if (command === "sidebar") return "sidebar";
   if (command === "path") return "path";
@@ -26,6 +27,7 @@ export function detectPickerKind(input: string): PickerKind | null {
   if (!hasCommandSpace && "theme".startsWith(command)) return "slash";
   if (!hasCommandSpace && "mode".startsWith(command)) return "slash";
   if (!hasCommandSpace && "options".startsWith(command)) return "slash";
+  if (!hasCommandSpace && "skills".startsWith(command)) return "slash";
   if (!hasCommandSpace && "sessions".startsWith(command)) return "slash";
   if (!hasCommandSpace && "sidebar".startsWith(command)) return "slash";
   if (!hasCommandSpace && "path".startsWith(command)) return "slash";
@@ -56,6 +58,7 @@ export function slashOptions(
     { label: "/model", value: "model", description: "Choose a model from the selected provider" },
     { label: "/theme", value: "theme", description: "Preview and apply an interface theme" },
     { label: "/options", value: "options", description: "Edit options for the selected model" },
+    { label: "/skills", value: "skills", description: "Show and manage bundled skills" },
     { label: "/new", value: "new", description: "Start a new empty local session" },
     { label: "/sessions", value: "sessions", description: "Switch between local sessions" },
     { label: "/path", value: "path", description: "Set this session's working directory" },
@@ -281,6 +284,8 @@ export function pickerTitle(
       return "Path";
     case "options":
       return activeOptionDescriptor?.label ?? "Options";
+    case "skills":
+      return "Skills";
   }
 }
 

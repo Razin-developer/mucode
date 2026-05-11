@@ -14,8 +14,12 @@ import {
 import { AgentHarness } from "./pi-harness/agent-harness.ts";
 import { NodeExecutionEnv } from "./pi-harness/env/nodejs.ts";
 import type { AgentHarnessEvent } from "./pi-harness/types.ts";
+import type { Skill } from "./pi-harness/types.ts";
 import { Session as PiHarnessSession } from "./pi-harness/session/session.ts";
 import { InMemorySessionStorage } from "./pi-harness/session/storage/memory.ts";
+import { loadSkills } from "./pi-harness/skills.ts";
+import { formatSkillsForSystemPrompt } from "./pi-harness/system-prompt.ts";
+import { BUNDLED_SKILL_DIRS } from "./bundled/skills.ts";
 import type { ProviderDriverKind, TuiMode } from "./provider.ts";
 
 export type SessionStatus = "idle" | "starting" | "running" | "ready" | "error";
@@ -52,6 +56,7 @@ export interface SubmitTurnInput {
   provider: ProviderDriverKind;
   apiProviderId?: KnownProvider;
   prompt: string;
+  skillName?: string;
   model: string;
   mode: TuiMode;
   options: Record<string, string | boolean>;
@@ -132,16 +137,22 @@ export class CodeSession {
   private readonly piAgent = new PiAgentSession();
 
   async submitTurn(input: SubmitTurnInput): Promise<void> {
+    const nextInput = input.skillName && input.provider !== "piAi"
+      ? {
+          ...input,
+          prompt: formatSkillPrompt(input.skillName, input.prompt),
+        }
+      : input;
     if (input.provider === "opencode") {
-      await this.openCode.sendTurn(input);
+      await this.openCode.sendTurn(nextInput);
       return;
     }
     if (input.provider === "piAi") {
-      await this.piAgent.sendTurn(input);
+      await this.piAgent.sendTurn(nextInput);
       return;
     }
     if (input.provider !== "codex") {
-      input.onEvent({
+      nextInput.onEvent({
         type: "error",
         message: "Submit is currently wired for Codex, OpenCode, and pi agent providers.",
       });
@@ -149,11 +160,11 @@ export class CodeSession {
     }
 
     if (!this.codex) {
-      input.onEvent({ type: "status", status: "starting", message: "Starting Codex session" });
-      this.codex = await CodexAppServerSession.start(input.cwd, input.onEvent);
+      nextInput.onEvent({ type: "status", status: "starting", message: "Starting Codex session" });
+      this.codex = await CodexAppServerSession.start(nextInput.cwd, nextInput.onEvent);
     }
 
-    await this.codex.sendTurn(input);
+    await this.codex.sendTurn(nextInput);
   }
 
   async compactSession(input: CompactSessionInput): Promise<void> {
@@ -214,7 +225,7 @@ class PiAgentSession {
 
     this.cwd = input.cwd;
     this.mode = input.mode;
-    const harness = this.ensureHarness(input.apiProviderId, input.model, model, input.options);
+    const harness = await this.ensureHarness(input.apiProviderId, input.model, model, input.options);
     this.env!.cwd = input.cwd;
     await harness.setModel(model);
     await harness.setThinkingLevel(piThinkingLevel(input.options));
@@ -226,7 +237,11 @@ class PiAgentSession {
 
     input.onEvent({ type: "status", status: "starting", message: `Starting ${model.provider} agent` });
     try {
-      await harness.prompt(input.prompt);
+      if (input.skillName) {
+        await harness.skill(input.skillName, input.prompt || undefined);
+      } else {
+        await harness.prompt(input.prompt);
+      }
       input.onEvent({ type: "status", status: "ready", message: `${model.name} turn completed` });
     } catch (error) {
       input.onEvent({ type: "error", message: error instanceof Error ? error.message : String(error) });
@@ -260,12 +275,12 @@ class PiAgentSession {
     this.env = null;
   }
 
-  private ensureHarness(
+  private async ensureHarness(
     providerId: KnownProvider,
     modelId: string,
     model: PiModel<string>,
     options: Record<string, string | boolean>,
-  ): AgentHarness {
+  ): Promise<AgentHarness> {
     if (!this.harness) {
       this.providerId = providerId;
       this.modelId = modelId;
@@ -276,6 +291,7 @@ class PiAgentSession {
         }),
       );
       const tools = createPiAgentTools(this.env, this.mode);
+      const skills = await loadBundledSkills(this.env);
       this.harness = new AgentHarness({
         env: this.env,
         session,
@@ -283,11 +299,12 @@ class PiAgentSession {
         thinkingLevel: piThinkingLevel(options),
         tools,
         activeToolNames: tools.map((tool) => tool.name),
+        resources: { skills },
         requestAuth: async (authModel) => {
           const apiKey = getEnvApiKey(authModel.provider as KnownProvider);
           return apiKey ? { apiKey } : undefined;
         },
-        systemPrompt: () => piSystemPrompt(this.cwd, this.mode),
+        systemPrompt: ({ resources }) => piSystemPrompt(this.cwd, this.mode, resources.skills ?? []),
       });
       this.harness.agent.sessionId = this.sessionId;
       this.harness.agent.toolExecution = "sequential";
@@ -300,6 +317,11 @@ class PiAgentSession {
   }
 }
 
+async function loadBundledSkills(env: NodeExecutionEnv): Promise<Skill[]> {
+  const result = await loadSkills(env, BUNDLED_SKILL_DIRS);
+  return result.skills;
+}
+
 function piThinkingLevel(options: Record<string, string | boolean>) {
   const value = options.reasoning;
   return value === "minimal" ||
@@ -309,6 +331,12 @@ function piThinkingLevel(options: Record<string, string | boolean>) {
     value === "xhigh"
     ? value
     : "off";
+}
+
+function formatSkillPrompt(skillName: string, prompt: string): string {
+  return prompt
+    ? `Use the installed skill "${skillName}" for this request.\n\n${prompt}`
+    : `Use the installed skill "${skillName}" for this request.`;
 }
 
 function createPiAgentTools(env: NodeExecutionEnv, mode: TuiMode): AgentTool[] {
@@ -433,8 +461,9 @@ function mayMutateShell(command: string): boolean {
   return /\b(rm|mv|cp|chmod|chown|mkdir|rmdir|touch|tee|sed\s+-i|perl\s+-pi|git\s+(?:add|commit|checkout|reset|clean|merge|rebase|pull|push)|bun\s+(?:add|remove|install)|npm\s+(?:install|i|uninstall|remove)|pnpm\s+(?:add|remove|install)|yarn\s+(?:add|remove|install))\b/u.test(command);
 }
 
-function piSystemPrompt(cwd: string, mode: TuiMode): string {
+function piSystemPrompt(cwd: string, mode: TuiMode, skills: Skill[] = []): string {
   const date = new Date().toISOString().slice(0, 10);
+  const skillPrompt = formatSkillsForSystemPrompt(skills);
   return `You are an expert coding assistant operating inside pi, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.
 
 Available tools:
@@ -450,6 +479,7 @@ Guidelines:
 - Prefer read, ls, and bash for exploration before editing.
 - When changing files, summarize exact files changed and verification performed.
 ${mode === "plan" ? "- Plan mode is active. Propose a concise implementation plan only. Do not edit files or run mutating commands." : ""}
+${skillPrompt ? `\n${skillPrompt}\n` : ""}
 
 Current date: ${date}
 Current working directory: ${cwd}`;
@@ -1686,6 +1716,9 @@ function executionBlockFromRecord(
   record: Record<string, unknown>,
   title: string,
 ): SessionCodeBlock | undefined {
+  const changeBlock = executionBlockFromChanges(record, title);
+  if (changeBlock) return changeBlock;
+
   const diff =
     findStringValue(record, ["diff", "patch", "unifiedDiff"]) ??
     detectUnifiedDiff(stringifyCompact(record, 20_000) ?? "");
@@ -1706,6 +1739,29 @@ function executionBlockFromRecord(
     executionBlockFromToolArgs(findValue(record, ["args", "arguments", "params", "input"]), title) ??
     executionBlockFromToolArgs(record, title)
   );
+}
+
+function executionBlockFromChanges(
+  record: Record<string, unknown>,
+  title: string,
+): SessionCodeBlock | undefined {
+  const changes = record.changes;
+  if (!Array.isArray(changes) || changes.length === 0) return undefined;
+
+  const diffs = changes
+    .map((change) => diffFromChangeRecord(change))
+    .filter((diff): diff is { path: string | null; content: string } => Boolean(diff));
+  if (diffs.length === 0) return undefined;
+
+  const firstPath = diffs[0]?.path ?? null;
+  const content = diffs.map((diff) => diff.content).join("\n\n");
+  return {
+    kind: "diff",
+    title,
+    ...(firstPath ? { path: firstPath } : {}),
+    filetype: filePathToFenceLanguage(firstPath ?? undefined) || filetypeFromUnifiedDiff(content),
+    content,
+  };
 }
 
 function executionBlockFromToolArgs(
@@ -1760,6 +1816,34 @@ function executionBlockFromToolArgs(
     filetype: filePathToFenceLanguage(path ?? undefined),
     content: diff,
   };
+}
+
+function diffFromChangeRecord(value: unknown): { path: string | null; content: string } | undefined {
+  if (!isRecord(value)) return undefined;
+
+  const path = findStringValue(value, ["path", "filePath", "filepath"]);
+  const explicitDiff = findStringValue(value, ["diff", "patch", "unifiedDiff"]);
+  if (explicitDiff) {
+    return {
+      path,
+      content: normalizeChangeDiff(path, explicitDiff),
+    };
+  }
+
+  const content = findStringValue(value, ["content", "newContent", "fileContent", "body", "text"]);
+  if (!content) return undefined;
+  return {
+    path,
+    content: addedFileDiff(path ?? "generated", content),
+  };
+}
+
+function normalizeChangeDiff(path: string | null, diff: string): string {
+  const normalized = diff.trim();
+  if (/^(diff --git |--- |\+\+\+ )/mu.test(normalized)) return normalized;
+  if (!normalized.startsWith("@@")) return normalized;
+  const target = path ?? "changed-file";
+  return [`--- a/${target}`, `+++ b/${target}`, normalized].join("\n");
 }
 
 function diffFromEditArgs(record: Record<string, unknown>, path: string | null): string | undefined {

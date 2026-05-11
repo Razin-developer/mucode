@@ -16,6 +16,7 @@ import { CodeSession, type SessionEvent, type SessionStreamKind } from "./sessio
 import { SharedSessionProvider, useMaybeSharedSession, useSharedSession } from "./sessionContext.tsx";
 import { loadPersistedState, savePersistedState } from "./storage.ts";
 import type { LocalSessionState, OptionSelectionValue, PickerOption } from "./types.ts";
+import { formatInstalledSkills, parseSkillInput, resolveSkillsCommand, skillInputValue, skillsOptions } from "./bundled/skills.ts";
 import { deriveContextUsage, formatContextUsage, modelContextWindow } from "./ui/context.ts";
 import { defaultOptionSelections, descriptorOptions, detectPickerKind, modeOptions, modelOptions, providerOptions, sessionOptions, slashOptions, themeOptions } from "./ui/options.ts";
 import { commonPrefixLength, parsePathCommand, pathInputForOption, pathOptions, resolveWorkingDirectory } from "./ui/path.ts";
@@ -50,6 +51,12 @@ interface DevActions {
   onApplyChanges: () => void;
   onMain: () => void;
   onExit: () => void;
+}
+
+interface PromptSubmission {
+  rawPrompt: string;
+  prompt: string;
+  skillName?: string;
 }
 
 function devCommandKind(input: string): "enable" | "disable" | "load" | "apply" | "main" | "exit" | null {
@@ -306,6 +313,8 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
                   disabled: true,
                 },
               ];
+      case "skills":
+        return skillsOptions(input);
       case "sessions":
         return sessionOptions(sessions, activeSessionId);
       case "sidebar":
@@ -511,6 +520,10 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
         setInput("");
         return;
       }
+      if (option.value === "skills") {
+        setInput("/skills ");
+        return;
+      }
       if (option.value === "theme") {
         setInput("/theme ");
         return;
@@ -620,6 +633,28 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
       setActiveOptionIndex(null);
       return;
     }
+    if (pickerKind === "skills") {
+      if (option.value === "skills-list") {
+        setInput("/skills list ");
+        return;
+      }
+      if (option.value === "skills-show" || option.value.startsWith("skills-show:")) {
+        setLog(`Installed skills: ${formatInstalledSkills()}`);
+        setInput("");
+        return;
+      }
+      if (option.value.startsWith("skills-use:")) {
+        const skillName = option.value.slice("skills-use:".length);
+        setInput(skillInputValue(skillName));
+        setActiveOptionIndex(null);
+        return;
+      }
+      if (option.value === "skills-install:caveman") {
+        setLog("caveman is bundled and already installed");
+        setInput("");
+        return;
+      }
+    }
     if (pickerKind === "theme") {
       setThemeId(option.value);
       setPreviewThemeId(null);
@@ -704,12 +739,14 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
     setLog(event.message);
   }
 
-  async function submitPrompt(prompt: string) {
+  async function submitPrompt(submission: PromptSubmission) {
     if (!selectedProvider) return;
     if (!selectedProvider.enabled) {
       setLog(selectedProvider.message ?? `${selectedProvider.displayName} is not configured.`);
       return;
     }
+    const visiblePrompt = submission.rawPrompt;
+    const effectivePrompt = submission.prompt;
     const existingSession = activeSession;
     const sessionId = existingSession?.id ?? createChatId();
     const workingDirectory = existingSession?.workingDirectory ?? draftWorkingDirectory;
@@ -722,8 +759,8 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
           session.id === sessionId
             ? {
                 ...session,
-                title: session.output ? session.title : chatTitle(prompt),
-                output: `${session.output}${session.output ? "\n\n" : ""}You: ${escapeMarkdownInline(prompt)}\n\n`,
+                title: session.output ? session.title : chatTitle(effectivePrompt || visiblePrompt),
+                output: `${session.output}${session.output ? "\n\n" : ""}You: ${escapeMarkdownInline(visiblePrompt)}\n\n`,
                 activeStreamKind: undefined,
                 lastActiveAt: Date.now(),
               }
@@ -735,9 +772,9 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
         ...current,
         {
           id: sessionId,
-          title: chatTitle(prompt),
+          title: chatTitle(effectivePrompt || visiblePrompt),
           status: "idle",
-          output: `You: ${escapeMarkdownInline(prompt)}\n\n`,
+          output: `You: ${escapeMarkdownInline(visiblePrompt)}\n\n`,
           activeStreamKind: undefined,
           lastActiveAt: Date.now(),
           workingDirectory,
@@ -749,7 +786,8 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
       await harness.submitTurn({
         provider: selectedProvider.driver,
         apiProviderId: selectedProvider.apiProviderId,
-        prompt,
+        prompt: effectivePrompt,
+        skillName: submission.skillName,
         model: modelSlug,
         mode,
         options: optionSelections,
@@ -944,6 +982,16 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
                       createSession();
                       return;
                     }
+                    const skillsCommand = resolveSkillsCommand(trimmed);
+                    if (skillsCommand) {
+                      setInput("");
+                      setLog(
+                        skillsCommand === "show"
+                          ? `Installed skills: ${formatInstalledSkills()}`
+                          : "caveman is bundled and already installed",
+                      );
+                      return;
+                    }
                     const devCommand = devActions ? devCommandKind(trimmed) : null;
                     if (devCommand) {
                       setInput("");
@@ -966,8 +1014,13 @@ function AppContent({ active = true, preserveOnUnmount = false, devActions }: Ap
                       void setActiveSessionPath(pathInput);
                       return;
                     }
+                    const skillPrompt = parseSkillInput(trimmed);
                     setInput("");
-                    void submitPrompt(trimmed);
+                    void submitPrompt({
+                      rawPrompt: trimmed,
+                      prompt: skillPrompt?.prompt ?? trimmed,
+                      skillName: skillPrompt?.skillName,
+                    });
                   }}
                 />
               </box>
