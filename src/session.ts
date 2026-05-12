@@ -11,6 +11,7 @@ import {
   createOpencodeServer,
   type OpencodeClient,
 } from "@opencode-ai/sdk/v2";
+import { spawn, type FileSink, type Subprocess } from "bun";
 import { AgentHarness } from "./pi-harness/agent-harness.ts";
 import { NodeExecutionEnv } from "./pi-harness/env/nodejs.ts";
 import type { AgentHarnessEvent } from "./pi-harness/types.ts";
@@ -659,7 +660,7 @@ function piToolRecord(value: unknown): Record<string, unknown> | null {
 
 class OpenCodeCliSession {
   private sessionId: string | null = null;
-  private activeProcess: Bun.Subprocess<"ignore", "pipe", "pipe"> | null = null;
+  private activeProcess: Subprocess<"ignore", "pipe", "pipe"> | null = null;
   private readonly eventTranslator = new OpenCodeCliEventTranslator();
   private sdkSession: OpenCodeSdkSession | null = null;
 
@@ -703,7 +704,7 @@ class OpenCodeCliSession {
       prompt,
     ];
 
-    const proc = Bun.spawn(["opencode", ...args], {
+    const proc = spawn(["opencode", ...args], {
       cwd: input.cwd,
       env: process.env,
       stdin: "ignore",
@@ -781,7 +782,7 @@ class OpenCodeCliSession {
     }
 
     input.onEvent({ type: "status", status: "running", message: "Compacting OpenCode context" });
-    const proc = Bun.spawn(["opencode", "serve", "--hostname=127.0.0.1", "--port=0"], {
+    const proc = spawn(["opencode", "serve", "--hostname=127.0.0.1", "--port=0"], {
       cwd: input.cwd,
       env: process.env,
       stdin: "ignore",
@@ -1240,8 +1241,8 @@ class OpenCodeCliEventTranslator {
 }
 
 class CodexAppServerSession {
-  private readonly proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
-  private readonly writer: Bun.FileSink;
+  private readonly proc: Subprocess<"pipe", "pipe", "pipe">;
+  private readonly writer: FileSink;
   private readonly reader;
   private readonly pending = new Map<number, (value: JsonRpcResponse) => void>();
   private readonly textDecoder = new TextDecoder();
@@ -1253,7 +1254,7 @@ class CodexAppServerSession {
   private readLoop: Promise<void>;
 
   private constructor(
-    proc: Bun.Subprocess<"pipe", "pipe", "pipe">,
+    proc: Subprocess<"pipe", "pipe", "pipe">,
     onEvent: (event: SessionEvent) => void,
   ) {
     this.proc = proc;
@@ -1268,7 +1269,7 @@ class CodexAppServerSession {
     cwd: string,
     onEvent: (event: SessionEvent) => void,
   ): Promise<CodexAppServerSession> {
-    const proc = Bun.spawn(["codex", "app-server"], {
+    const proc = spawn(["codex", "app-server"], {
       cwd,
       env: process.env,
       stdin: "pipe",

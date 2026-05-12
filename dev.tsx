@@ -1,6 +1,7 @@
 import { createCliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
-import { cpSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { Glob } from "bun";
+import { cpSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -95,7 +96,7 @@ function createSourceSnapshot(version: number): string {
 
 function pruneOldSnapshots(baseDir: string, keepPath: string) {
   try {
-    const entries = Array.from(new Bun.Glob("snapshot-*").scanSync({ cwd: baseDir }))
+    const entries = Array.from(new Glob("snapshot-*").scanSync({ cwd: baseDir }))
       .map((name) => join(baseDir, name))
       .filter((fullPath) => fullPath !== keepPath)
       .sort();
