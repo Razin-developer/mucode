@@ -41,4 +41,7 @@ export interface PickerOption {
   value: string;
   disabled?: boolean;
   groupTitle?: boolean;
+  detailTitle?: string;
+  detailLines?: string[];
+  detailStatus?: "ready" | "warning" | "error" | "disabled";
 }

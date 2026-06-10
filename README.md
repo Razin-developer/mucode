@@ -75,6 +75,8 @@ bun run start
 
 `mucode` discovers providers locally at runtime.
 
+The provider picker shows each provider's readiness, model count, fallback state, and the next setup action when a CLI or API credential is missing.
+
 ### Codex
 
 - Install the `codex` CLI

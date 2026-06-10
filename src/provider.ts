@@ -51,6 +51,10 @@ export interface LocalProviderSnapshot {
   version: string | null;
   status: "ready" | "warning" | "error" | "disabled";
   message?: string;
+  checkedCommand?: string;
+  authHint?: string;
+  fallbackReason?: string;
+  nextAction?: string;
   models: ServerProviderModel[];
 }
 
@@ -156,7 +160,8 @@ async function probeProvider(
   binary: string,
   models: ServerProviderModel[],
 ): Promise<LocalProviderSnapshot> {
-  const path = await commandOutput(["/bin/zsh", "-lc", `command -v ${binary}`], 1_500);
+  const checkedCommand = binary;
+  const path = await commandPath(binary);
   const installed = path.ok && path.stdout.trim().length > 0;
   const version = installed ? await commandOutput([binary, "--version"], 2_500) : null;
   const displayName =
@@ -172,6 +177,8 @@ async function probeProvider(
     version: version?.ok ? firstLine(version.stdout) : null,
     status: installed ? "ready" : "disabled",
     message: installed ? undefined : `${displayName} CLI is not installed or not on PATH.`,
+    checkedCommand,
+    nextAction: installed ? undefined : `Install ${displayName} or add the ${binary} command to PATH.`,
     models,
   };
 }
@@ -196,6 +203,8 @@ function loadPiApiProviders(): LocalProviderSnapshot[] {
       message: configured
         ? `Configured with ${envKeys.join(", ") || expectedAuth}.`
         : `${expectedAuth} not found.`,
+      authHint: expectedAuth,
+      nextAction: configured ? undefined : `Set ${expectedAuth} in your environment or configure its matching credentials.`,
       models,
     };
   });
@@ -225,9 +234,14 @@ async function probeCodex(): Promise<LocalProviderSnapshot> {
 
   const liveModels = await requestCodexModels().catch(() => []);
   if (liveModels.length === 0) {
+    const fallbackReason = "Codex app-server model discovery failed or authentication is not ready.";
     return {
       ...base,
-      message: "Using fallback Codex models because app-server model discovery failed.",
+      status: "warning",
+      message: "Using fallback Codex models.",
+      fallbackReason,
+      authHint: "Run `codex login` if Codex is installed but model discovery is unavailable.",
+      nextAction: "Use the fallback list, or fix Codex auth/configuration and reopen the picker.",
     };
   }
 
@@ -245,13 +259,18 @@ async function probeOpenCode(): Promise<LocalProviderSnapshot> {
 
   const output = await commandOutput(["opencode", "models"], 4_000);
   const liveModels = output.ok ? parseOpenCodeModels(output.stdout) : [];
+  const fallbackReason = output.ok
+    ? "`opencode models` returned no rows."
+    : `opencode models failed: ${output.error}`;
   return {
     ...base,
     models: liveModels.length > 0 ? liveModels : base.models,
-    message:
-      liveModels.length > 0
-        ? undefined
-        : "Using fallback OpenCode models because `opencode models` returned no rows.",
+    status: liveModels.length > 0 ? base.status : "warning",
+    message: liveModels.length > 0 ? undefined : "Using fallback OpenCode models.",
+    fallbackReason: liveModels.length > 0 ? undefined : fallbackReason,
+    nextAction: liveModels.length > 0
+      ? undefined
+      : "Check OpenCode auth/configuration, then run `opencode models` to confirm discovery.",
   };
 }
 
@@ -442,11 +461,20 @@ async function commandOutput(
   command: string[],
   timeoutMs: number,
 ): Promise<{ ok: true; stdout: string } | { ok: false; stdout: string; error: string }> {
-  const proc = Bun.spawn(command, {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: process.env,
-  });
+  let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
+  try {
+    proc = Bun.spawn(command, {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: process.env,
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      stdout: "",
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
 
   const timer = setTimeout(() => proc.kill(), timeoutMs);
   const [stdout, stderr, exitCode] = await Promise.all([
@@ -459,6 +487,17 @@ async function commandOutput(
     return { ok: true, stdout };
   }
   return { ok: false, stdout, error: stderr.trim() || `Exited with ${exitCode}` };
+}
+
+function commandPath(binary: string): Promise<{ ok: true; stdout: string } | { ok: false; stdout: string; error: string }> {
+  if (process.platform === "win32") {
+    return commandOutput(["where.exe", binary], 1_500);
+  }
+  return commandOutput(["sh", "-lc", `command -v ${shellQuote(binary)}`], 1_500);
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
 function firstLine(value: string): string | null {

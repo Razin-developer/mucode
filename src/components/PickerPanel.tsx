@@ -21,6 +21,17 @@ export function PickerPanel({
   themePreview,
 }: PickerPanelProps) {
   const selectedTheme = themePreview ?? theme;
+  const selectedOption = options[selectedIndex];
+  const showOptionDetail =
+    pickerKind === "provider" && selectedOption && !selectedOption.groupTitle && selectedOption.detailLines?.length;
+  const detailColor =
+    selectedOption?.detailStatus === "error"
+      ? theme.danger
+      : selectedOption?.detailStatus === "warning"
+        ? theme.warning
+        : selectedOption?.detailStatus === "disabled"
+          ? theme.textDim
+          : theme.success;
 
   return (
     <box flexDirection="column" gap={1}>
@@ -52,6 +63,16 @@ export function PickerPanel({
             </text>
           ))}
         </box>
+        {showOptionDetail ? (
+          <box width={44} flexDirection="column" padding={1} gap={1} backgroundColor={theme.elevatedBackground}>
+            <text fg={detailColor}>{selectedOption.detailTitle ?? selectedOption.label}</text>
+            {selectedOption.detailLines?.map((line, index) => (
+              <text key={`${selectedOption.value}-detail-${index}`} fg={theme.textMuted}>
+                {line}
+              </text>
+            ))}
+          </box>
+        ) : null}
         {pickerKind === "theme" ? (
           <box width={34} flexDirection="column" padding={1} gap={1} backgroundColor={selectedTheme.elevatedBackground}>
             <text fg={selectedTheme.accent}>{selectedTheme.name}</text>

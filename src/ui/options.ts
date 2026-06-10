@@ -150,14 +150,37 @@ function providerOption(provider: LocalProviderSnapshot): PickerOption {
   return {
     label: provider.displayName,
     value: provider.instanceId,
-    description: provider.installed
-      ? [
-          provider.enabled ? provider.version ?? "configured" : provider.message ?? "not configured",
-          `${provider.models.length} models`,
-        ].join(" · ")
-      : provider.message ?? "Not installed",
+    description: providerDescription(provider),
     disabled: !provider.installed || (provider.group !== "api" && !provider.enabled),
+    detailTitle: provider.displayName,
+    detailStatus: provider.status,
+    detailLines: providerDetailLines(provider),
   };
+}
+
+function providerDescription(provider: LocalProviderSnapshot): string {
+  if (!provider.installed) return provider.message ?? "Not installed";
+  if (!provider.enabled) return provider.message ?? "Not configured";
+  return [
+    provider.status === "warning" ? "fallback models" : provider.version ?? "configured",
+    `${provider.models.length} models`,
+  ].join(" - ");
+}
+
+function providerDetailLines(provider: LocalProviderSnapshot): string[] {
+  const lines: string[] = [];
+  if (provider.installed && provider.enabled && provider.status === "ready") {
+    lines.push(`Status: ${provider.version ?? "configured"}`);
+    lines.push(`Models: ${provider.models.length}`);
+    return lines;
+  }
+  if (provider.checkedCommand) lines.push(`Checked command: ${provider.checkedCommand}`);
+  if (provider.authHint) lines.push(`Auth: ${provider.authHint}`);
+  if (provider.fallbackReason) lines.push(`Fallback: ${provider.fallbackReason}`);
+  if (provider.message) lines.push(`Status: ${provider.message}`);
+  if (provider.nextAction) lines.push(`Next: ${provider.nextAction}`);
+  if (provider.models.length > 0) lines.push(`Models: ${provider.models.length}`);
+  return lines;
 }
 
 export function modelOptions(models: ServerProviderModel[]): PickerOption[] {
